@@ -1,3 +1,6 @@
+const dotenv = require('dotenv');
+dotenv.config();
+
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -6,10 +9,14 @@ const jwt = require('jsonwebtoken');
 
 const router = express.Router();
 
-const USERS_PATH = path.join(__dirname, '..', 'users.json');
+const USERS_PATH = path.join(__dirname, 'users.json');
 // For a real production deploy this must come from a proper secret store —
 // fine as a hardcoded dev default for a local/college-demo backend.
-const JWT_SECRET = process.env.JWT_SECRET || 'chainshield-dev-secret-change-in-production';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET is not configured');
+}
 
 function loadUsers() {
   if (!fs.existsSync(USERS_PATH)) return [];
@@ -80,6 +87,7 @@ router.post('/login', async (req, res) => {
     if (!match) {
       return res.status(401).json({ ok: false, error: 'Invalid email or password' });
     }
+
     const token = jwt.sign({ sub: user.id }, JWT_SECRET, { expiresIn: '30d' });
     res.json({ ok: true, token, user: toPublicUser(user) });
   } catch (err) {

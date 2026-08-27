@@ -1,8 +1,8 @@
 node_modules/
-artifacts/
-cache/
-deployments.json
+blockchain/artifacts/
+blockchain/cache/
+blockchain/deployments.json
 *.log
 .env
-users.json
-products.json
+backend/users.json
+backend/products.json

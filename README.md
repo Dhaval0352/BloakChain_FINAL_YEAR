@@ -1,27 +1,40 @@
-# ChainShield — chain-backend
+# ChainShield
 
 Real blockchain layer for the ChainShield app: a Solidity smart contract
 deployed on a local Ganache blockchain, plus a small Express server the
 app talks to over REST (no MetaMask needed on mobile).
 
 ```
-contracts/ChainShield.sol   — the smart contract
-scripts/deploy.js           — compiles + deploys it to Ganache
-server/index.js             — REST API the app calls (add / verify / scan)
-hardhat.config.js           — points Hardhat at your local Ganache
+blockchain/contracts/ChainShield.sol  — the smart contract
+blockchain/scripts/deploy.js          — compiles + deploys it to Ganache
+backend/index.js                      — REST API the app calls (add / verify / scan)
+blockchain/hardhat.config.js          — points Hardhat at your local Ganache
+frontend/                             — Expo / React Native mobile app
+```
+
+## Project Structure
+
+```
+chainshield/
+├── frontend/          ← Expo / React Native app
+├── backend/           ← Express REST API (auth, products, chain bridge)
+├── blockchain/        ← Solidity contract, Hardhat, Ganache config
+└── README.md
 ```
 
 ## One-time setup
 
 ```bash
-cd chain-backend
-npm install
+cd blockchain && npm install
+cd ../backend  && npm install
+cd ../frontend && npm install
 ```
 
 ## Every time you want to demo (4 terminals, in this order)
 
 **Terminal 1 — start the local blockchain and leave it running:**
 ```bash
+cd blockchain
 npm run chain
 ```
 This is Ganache with `--deterministic`, so you get the same 10 test
@@ -30,13 +43,15 @@ address** every time you redeploy — nothing to reconfigure between runs.
 
 **Terminal 2 — compile + deploy the contract (run once per `npm run chain` session):**
 ```bash
+cd blockchain
 npm run deploy
 ```
-This writes `deployments.json` (contract address + ABI). The backend
+This writes `blockchain/deployments.json` (contract address + ABI). The backend
 server reads this file, so always run this *before* starting the server.
 
 **Terminal 3 — start the backend API:**
 ```bash
+cd backend
 npm run server
 ```
 You should see:
@@ -47,24 +62,25 @@ Contract: 0x...  (network: ganache)
 Quick check it's alive: open `http://localhost:4000/api/chain/health`
 in a browser — should return JSON with `"ok": true`.
 
-**Terminal 4 — start the app itself, from the `chainshield/` folder:**
+**Terminal 4 — start the app itself:**
 ```bash
-cd ../chainshield
-npm run web       # or: npm run android / npm run ios
+cd frontend
+npx expo start       # or: npm run android / npm run ios / npm run web
 ```
 
 ## How the app talks to this backend
 
-See `chainshield/src/services/chainApi.ts` — by default it assumes
+See `frontend/src/services/chainApi.ts` — by default it assumes
 `http://localhost:4000` (or `http://10.0.2.2:4000` on an Android
 emulator). For a physical phone over Expo Go, both your phone and
 laptop need to be on the same Wi-Fi, and you should set your laptop's
 LAN IP explicitly:
 
 ```bash
-# in chainshield/.env
+# in frontend/.env
 EXPO_PUBLIC_CHAIN_API_URL=http://192.168.1.42:4000
-```//replace with your actual LAN IP (ipconfig / ifconfig)
+```
+(replace with your actual LAN IP — run `ipconfig` to find it)
 
 ## What actually happens on-chain vs. what doesn't
 

@@ -1,14 +1,16 @@
+require("dotenv").config();
 const fs = require("fs");
 const path = require("path");
 const express = require("express");
 const authRouter = require('./auth');
 const cors = require("cors");
 const { ethers } = require("ethers");
+const jwt = require("jsonwebtoken");
 const { loadStore, saveStore } = require("./productsStore");
 
 const PORT = process.env.PORT || 4000;
 const RPC_URL = process.env.RPC_URL || "http://127.0.0.1:8545";
-const DEPLOYMENT_PATH = path.join(__dirname, "..", "deployments.json");
+const DEPLOYMENT_PATH = path.join(__dirname, "..", "blockchain", "deployments.json");
 
 function loadDeployment() {
   if (!fs.existsSync(DEPLOYMENT_PATH)) {
@@ -55,10 +57,84 @@ async function main() {
   const contractRead = new ethers.Contract(deployment.address, deployment.abi, provider);
   const contractWrite = new ethers.Contract(deployment.address, deployment.abi, ownerSigner);
 
+  // ── Startup health-check: make sure the contract actually exists at
+  //    the stored address. If Ganache was restarted without redeploying,
+  //    the old address will have no code and every addProduct() call
+  //    will silently fail.
+  try {
+    const code = await provider.getCode(deployment.address);
+    if (code === '0x') {
+      console.error('\n\x1b[31m=== CONTRACT NOT FOUND ===\x1b[0m');
+      console.error(`No contract at ${deployment.address}.`);
+      console.error('Ganache was probably restarted. Run:\n');
+      console.error('  cd blockchain && npm run deploy\n');
+      console.error('Then restart this backend.\n');
+      process.exit(1);
+    }
+    const totalProducts = await contractRead.totalProducts();
+    console.log(`Contract verified: ${totalProducts} products on-chain.`);
+  } catch (err) {
+    console.error('\n\x1b[31mFailed to verify contract:\x1b[0m', err.message);
+    console.error('Is Ganache running on', RPC_URL, '?\n');
+    process.exit(1);
+  }
+
   const app = express();
   app.use(cors());
   app.use(express.json());
   app.use('/api/auth', authRouter);
+
+  function requireAuth(req, res, next) {
+    try {
+      const authHeader = req.headers.authorization || "";
+
+      if (!authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({
+          ok: false,
+          error: "Authentication required"
+        });
+      }
+
+      const token = authHeader.slice(7);
+
+      const decoded = jwt.verify(
+        token,
+        process.env.JWT_SECRET
+      );
+
+      const usersPath = path.join(__dirname, "users.json");
+
+      if (!fs.existsSync(usersPath)) {
+        return res.status(500).json({
+          ok: false,
+          error: "Users database not found"
+        });
+      }
+
+      const users = JSON.parse(
+        fs.readFileSync(usersPath, "utf8")
+      );
+
+      const user = users.find(
+        (u) => u.id === decoded.sub
+      );
+
+      if (!user) {
+        return res.status(401).json({
+          ok: false,
+          error: "User not found"
+        });
+      }
+
+      req.user = user;
+      next();
+    } catch (err) {
+      return res.status(401).json({
+        ok: false,
+        error: "Invalid or expired token"
+      });
+    }
+  }
 
   app.get("/api/chain/health", async (req, res) => {
     try {
@@ -233,6 +309,23 @@ async function main() {
     res.json({ ok: true, products: store.approved });
   });
 
+  // Returns all products belonging to a specific manufacturer — pending,
+  // approved, AND rejected — so the manufacturer's "My Products" screen
+  // has a single source of truth that stays in sync with admin actions.
+  app.get("/api/products/mine", (req, res) => {
+    const manufacturerId = req.query.manufacturerId;
+    if (!manufacturerId) {
+      return res.status(400).json({ ok: false, error: "manufacturerId query param is required" });
+    }
+    const store = loadStore();
+    const mine = [
+      ...store.pending.filter(p => p.manufacturerId === manufacturerId),
+      ...store.approved.filter(p => p.manufacturerId === manufacturerId),
+      ...store.rejected.filter(p => p.manufacturerId === manufacturerId),
+    ];
+    res.json({ ok: true, products: mine });
+  });
+
   // Approve a pending product: writes ONE on-chain record PER PHYSICAL
   // UNIT (quantity), each with its own unique id — e.g.
   // "p_172..._ab12-0001", "...-0002", etc. Every printed QR code is then
@@ -250,8 +343,17 @@ async function main() {
       const product = store.pending[idx];
       const qty = product.quantity || 1;
 
-      const mfgTs = product.mfgDate ? Math.floor(new Date(product.mfgDate).getTime() / 1000) : 0;
-      const expTs = product.expDate ? Math.floor(new Date(product.expDate).getTime() / 1000) : 0;
+      // Dates entered by the manufacturer may be in non-standard formats
+      // like "02/2025" or "11/25" that JavaScript's Date() cannot parse.
+      // Fall back to 0 instead of passing NaN to the contract (which
+      // causes an ethers "underflow" revert).
+      const parseMfgDate = (d) => {
+        if (!d) return 0;
+        const ms = new Date(d).getTime();
+        return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+      };
+      const mfgTs = parseMfgDate(product.mfgDate);
+      const expTs = parseMfgDate(product.expDate);
 
       const items = [];
       for (let i = 1; i <= qty; i++) {
@@ -307,6 +409,14 @@ async function main() {
     }
     const [rejected] = store.pending.splice(idx, 1);
     rejected.status = "REJECTED";
+    rejected.rejectedAt = new Date().toISOString();
+    // Only attach a reason if the admin actually provided one — never
+    // auto-generate or hardcode a rejection reason.
+    const reason = req.body && req.body.rejectionReason;
+    if (reason && typeof reason === "string" && reason.trim()) {
+      rejected.rejectionReason = reason.trim();
+    }
+    store.rejected.push(rejected);
     saveStore(store);
     res.json({ ok: true, product: rejected });
   });

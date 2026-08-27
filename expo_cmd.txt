@@ -1,1 +1,1 @@
-Terminal 1 (root):  npm run chainTerminal 2 (root):  npm run deployTerminal 3 (root):  npm run serverTerminal 4 (cd .antigravity-2-main\chainshield)and then : npx expo start
+(1) cd C:\Users\DELL\Documents\chainshield\blockchain    npm run chain(2) cd C:\Users\DELL\Documents\chainshield\blockchain     npm run deploy(3) cd C:\Users\DELL\Documents\chainshield\backend     npm run server(4) cd C:\Users\DELL\Documents\chainshield\frontend     npx expo start

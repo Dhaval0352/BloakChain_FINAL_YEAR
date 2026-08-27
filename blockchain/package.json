@@ -1,0 +1,14 @@
+{
+  "name": "chainshield-blockchain",
+  "version": "1.0.0",
+  "description": "ChainShield smart contract — Hardhat + Ganache",
+  "scripts": {
+    "chain": "ganache --deterministic --chain.chainId 1337 --port 8545",
+    "deploy": "hardhat run scripts/deploy.js --network ganache"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "ganache": "^7.9.2",
+    "hardhat": "^2.28.6"
+  }
+}

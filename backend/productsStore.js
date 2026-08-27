@@ -10,7 +10,7 @@ const STORE_PATH = path.join(__dirname, "products.json");
 
 function loadStore() {
   if (!fs.existsSync(STORE_PATH)) {
-    return { pending: [], approved: [] };
+    return { pending: [], approved: [], rejected: [] };
   }
   try {
     const raw = fs.readFileSync(STORE_PATH, "utf8");
@@ -18,10 +18,11 @@ function loadStore() {
     return {
       pending: Array.isArray(parsed.pending) ? parsed.pending : [],
       approved: Array.isArray(parsed.approved) ? parsed.approved : [],
+      rejected: Array.isArray(parsed.rejected) ? parsed.rejected : [],
     };
   } catch {
     // Corrupt or empty file — fail safe rather than crashing the server.
-    return { pending: [], approved: [] };
+    return { pending: [], approved: [], rejected: [] };
   }
 }
 
