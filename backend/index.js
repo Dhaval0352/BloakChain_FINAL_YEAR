@@ -7,6 +7,21 @@ const cors = require("cors");
 const { ethers } = require("ethers");
 const jwt = require("jsonwebtoken");
 const { loadStore, saveStore } = require("./productsStore");
+const { loadAuthentications, saveAuthentications } = require("./authenticationsStore");
+
+function resolveManufacturerName(manufacturerId) {
+  try {
+    const usersPath = path.join(__dirname, "users.json");
+    if (fs.existsSync(usersPath)) {
+      const users = JSON.parse(fs.readFileSync(usersPath, "utf8"));
+      const user = users.find((u) => u.id === manufacturerId);
+      if (user) {
+        return user.companyName || user.name || manufacturerId;
+      }
+    }
+  } catch (err) {}
+  return manufacturerId;
+}
 
 const PORT = process.env.PORT || 4000;
 const RPC_URL = process.env.RPC_URL || "http://127.0.0.1:8545";
@@ -151,6 +166,57 @@ async function main() {
     }
   });
 
+  app.post("/api/authentications", (req, res) => {
+    try {
+      const authEvent = req.body;
+      if (!authEvent || authEvent.status !== 'AUTHENTIC') {
+        return res.status(400).json({ ok: false, error: "Invalid authentication event" });
+      }
+      
+      const auths = loadAuthentications();
+      
+      const twoMinutesAgo = Date.now() - (2 * 60 * 1000);
+      
+      // Find recent scans for this exact physical product
+      const recentScans = auths.filter(a => 
+        a.productId === authEvent.productId &&
+        new Date(a.timestamp).getTime() > twoMinutesAgo
+      );
+
+      // It's a new "counted" authentication ONLY if there were no recent scans.
+      const isCounted = recentScans.length === 0;
+
+      auths.push({
+        id: authEvent.id,
+        productId: authEvent.productId,
+        productName: authEvent.productName,
+        batchNumber: authEvent.batchNumber || "",
+        manufacturerId: authEvent.manufacturerName || authEvent.manufacturerId || "",
+        status: authEvent.status,
+        timestamp: authEvent.timestamp || new Date().toISOString(),
+        txHash: authEvent.txId || authEvent.txHash || "",
+        counted: isCounted
+      });
+      saveAuthentications(auths);
+      
+      const recentScanCount = recentScans.length + 1;
+      res.json({ ok: true, counted: isCounted, recentScanCount });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: String(err) });
+    }
+  });
+
+  app.get("/api/authentications/stats", (req, res) => {
+    try {
+      const auths = loadAuthentications();
+      // Only count the FIRST authentic scan within each rolling window
+      const successful = auths.filter(a => a.status === 'AUTHENTIC' && a.counted === true);
+      res.json({ ok: true, totalAuthentications: successful.length });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: String(err) });
+    }
+  });
+
   // Called right after the admin approves a manufacturer's product —
   // this is the moment the record actually gets written on-chain.
   app.post("/api/chain/products", async (req, res) => {
@@ -211,7 +277,7 @@ async function main() {
         exists: true,
         productName: result[1],
         batchNumber: result[2],
-        manufacturerName: result[3],
+        manufacturerName: resolveManufacturerName(result[3]),
         category: result[4],
         mfgDate: result[5].toString(),
         expDate: result[6].toString(),
@@ -306,7 +372,11 @@ async function main() {
   // description, image) that the on-chain record alone doesn't carry.
   app.get("/api/products/approved", (req, res) => {
     const store = loadStore();
-    res.json({ ok: true, products: store.approved });
+    const resolvedProducts = store.approved.map(p => ({
+      ...p,
+      manufacturerName: resolveManufacturerName(p.manufacturerId)
+    }));
+    res.json({ ok: true, products: resolvedProducts });
   });
 
   // Returns all products belonging to a specific manufacturer — pending,

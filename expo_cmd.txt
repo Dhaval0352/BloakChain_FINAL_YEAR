@@ -1,1 +1,8 @@
-(1) cd C:\Users\DELL\Documents\chainshield\blockchain    npm run chain(2) cd C:\Users\DELL\Documents\chainshield\blockchain     npm run deploy(3) cd C:\Users\DELL\Documents\chainshield\backend     npm run server(4) cd C:\Users\DELL\Documents\chainshield\frontend     npx expo start
+(1) cd C:\Users\DELL\Documents\chainshield\blockchain
+    npm run chain
+(2) cd C:\Users\DELL\Documents\chainshield\blockchain (Don't use until it's Necessary)
+     npm run deploy
+(3) cd C:\Users\DELL\Documents\chainshield\backend
+     npm run server
+(4) cd C:\Users\DELL\Documents\chainshield\frontend
+     npx expo start

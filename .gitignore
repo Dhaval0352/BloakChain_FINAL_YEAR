@@ -6,3 +6,22 @@ blockchain/deployments.json
 .env
 backend/users.json
 backend/products.json
+blockchain/ganache_db/
+backend/authentications.json
+# ChainShield local blockchain backups
+blockchain/ganache_db_*/
+
+# Local backup/archive files
+*.zip
+*.tgz
+
+# Antigravity local metadata
+.antigravity-*/
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db

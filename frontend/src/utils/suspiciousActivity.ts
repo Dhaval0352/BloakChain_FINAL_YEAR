@@ -25,6 +25,7 @@ export function checkSuspiciousActivity(
   localScanHistory: ScanResult[]
 ): SuspicionCheckResult {
   const reasons: SuspicionReason[] = [];
+  let message: string | null = null;
 
   // --- Check 1: rapid re-scan of the same product on this device ---
   const priorScansOfThisProduct = localScanHistory
@@ -32,10 +33,19 @@ export function checkSuspiciousActivity(
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
   if (priorScansOfThisProduct.length > 0) {
-    const lastScanTime = new Date(priorScansOfThisProduct[0].timestamp).getTime();
-    const gap = Date.now() - lastScanTime;
-    if (gap < RAPID_RESCAN_WINDOW_MS) {
+    const twoMinutesAgo = Date.now() - RAPID_RESCAN_WINDOW_MS;
+    const recentScans = priorScansOfThisProduct.filter(s => new Date(s.timestamp).getTime() > twoMinutesAgo);
+    
+    // If there are already 3+ scans within the window, this is the 4th+ scan
+    if (recentScans.length >= 3) {
+      // Re-use RAPID_RESCAN so existing logic stays intact, but we'll handle the 
+      // severe case explicitly with a specific message.
       reasons.push('RAPID_RESCAN');
+      // For local fallback message:
+      message = "CRITICAL WARNING: This QR code has been scanned 4 or more times recently. This strongly indicates a counterfeit or copied QR code.";
+    } else if (recentScans.length > 0) {
+      reasons.push('RAPID_RESCAN');
+      message = "This QR was scanned again within 2 minutes. If you didn't scan it twice yourself, this could indicate a duplicated QR code.";
     }
   }
 
@@ -46,16 +56,13 @@ export function checkSuspiciousActivity(
 
   const suspicious = reasons.length > 0;
 
-  let message: string | null = null;
   if (reasons.includes('RAPID_RESCAN') && reasons.includes('HIGH_SCAN_COUNT')) {
     message =
       'This product has been scanned unusually often, including twice in quick succession. This can indicate the QR code has been copied.';
-  } else if (reasons.includes('RAPID_RESCAN')) {
-    message =
-      "This QR was scanned again within 2 minutes. If you didn't scan it twice yourself, this could indicate a duplicated QR code.";
   } else if (reasons.includes('HIGH_SCAN_COUNT')) {
     message = `This product has been scanned ${onChainScanCount} times in total, which is unusually high for a single unit.`;
   }
+  // Otherwise message is already set by the RAPID_RESCAN block above.
 
   return { suspicious, reasons, message };
 }

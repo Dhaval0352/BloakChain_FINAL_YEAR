@@ -1,5 +1,6 @@
-import React from 'react';
-import { View, Text, StyleSheet, FlatList } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, Alert, ActivityIndicator } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeContext';
 import { Header } from '../../components/Header';
@@ -8,13 +9,38 @@ import { Button } from '../../components/Button';
 import { Users } from 'lucide-react-native';
 
 export const ManufacturerApprovalsScreen = () => {
-  const { pendingManufacturers, approveManufacturer, rejectManufacturer } = useAppStore();
+  const { pendingManufacturers, approveManufacturer, rejectManufacturer, fetchPendingManufacturers } = useAppStore();
   const { colors } = useTheme();
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setFetching(true);
+      fetchPendingManufacturers().finally(() => setFetching(false));
+    }, [])
+  );
+
+  const handleApprove = async (id: string) => {
+    setLoadingId(id);
+    try {
+      await approveManufacturer(id);
+      Alert.alert('Approved', 'Manufacturer has been approved.');
+    } catch (err: any) {
+      Alert.alert('Approval Failed', err.message || 'Could not approve manufacturer.');
+    } finally {
+      setLoadingId(null);
+    }
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Header title="Maker Approvals" showProfile={false} />
-      {pendingManufacturers.length === 0 ? (
+      {fetching ? (
+        <View style={styles.empty}>
+          <ActivityIndicator color={colors.primary} size="large" />
+        </View>
+      ) : pendingManufacturers.length === 0 ? (
         <View style={styles.empty}>
           <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No pending requests.</Text>
         </View>
@@ -35,13 +61,16 @@ export const ManufacturerApprovalsScreen = () => {
               <View style={styles.actions}>
                 <Button 
                   title="Approve" 
-                  onPress={() => approveManufacturer(item.id)} 
+                  onPress={() => handleApprove(item.id)}
+                  loading={loadingId === item.id}
+                  disabled={loadingId !== null}
                   style={styles.actionBtn}
                 />
                 <Button 
                   title="Reject" 
                   variant="outline"
                   onPress={() => rejectManufacturer(item.id)} 
+                  disabled={loadingId !== null}
                   style={styles.actionBtn}
                 />
               </View>

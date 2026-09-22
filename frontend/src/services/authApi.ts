@@ -45,3 +45,36 @@ export function registerUser(input: {
 export function loginUser(email: string, password: string): Promise<AuthResult> {
   return postJson('/api/auth/login', { email, password });
 }
+
+export function approveManufacturer(id: string): Promise<AuthResult> {
+  return postJson(
+    `/api/auth/manufacturers/${encodeURIComponent(id)}/approve`,
+    {}
+  );
+}
+
+export interface PendingManufacturersResult {
+  ok: boolean;
+  users?: AuthUser[];
+  error?: string;
+}
+
+export async function fetchPendingManufacturers(): Promise<PendingManufacturersResult> {
+  try {
+    const res = await fetch(`${CHAIN_API_URL}/api/auth/manufacturers/pending`);
+    return await res.json();
+  } catch (err: any) {
+    return { ok: false, error: 'Could not reach the server. Is the backend running?' };
+  }
+}
+
+export async function fetchMe(token: string): Promise<AuthResult> {
+  try {
+    const res = await fetch(`${CHAIN_API_URL}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { ok: false, error: 'Could not reach the server. Is the backend running?' };
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../../store/appStore';
@@ -6,6 +6,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { Header } from '../../components/Header';
 import { Card } from '../../components/Card';
 import { ShieldCheck, Hash } from 'lucide-react-native';
+import { verifyProductOnChain } from '../../services/chainApi';
 
 export const RegisteredProductsScreen = () => {
   const { registeredProducts, fetchApprovedProducts } = useAppStore();
@@ -18,6 +19,33 @@ export const RegisteredProductsScreen = () => {
       fetchApprovedProducts();
     }, [fetchApprovedProducts])
   );
+
+  const [onChainStatuses, setOnChainStatuses] = useState<Record<string, boolean>>({});
+
+  // Verify each product against the current Ganache blockchain state
+  useEffect(() => {
+    let isMounted = true;
+    const checkStatuses = async () => {
+      const statuses: Record<string, boolean> = {};
+      await Promise.all(registeredProducts.map(async (p) => {
+        const units = p.items && p.items.length > 0 ? p.items : [{ itemId: p.id }];
+        if (units.length > 0) {
+          const res = await verifyProductOnChain(units[0].itemId);
+          // Only true if we successfully contacted the chain and it confirmed the product exists
+          statuses[p.id] = res.ok && res.exists;
+        }
+      }));
+      if (isMounted) setOnChainStatuses(statuses);
+    };
+
+    if (registeredProducts.length > 0) {
+      checkStatuses();
+    } else {
+      setOnChainStatuses({});
+    }
+
+    return () => { isMounted = false; };
+  }, [registeredProducts]);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -39,13 +67,9 @@ export const RegisteredProductsScreen = () => {
               : [{ itemId: item.id, txHash: item.txId || '' }];
             const firstTx = units[0]?.txHash || '';
 
-            // Derive on-chain status from actual data: if any unit has a
-            // real tx hash (not an OFFLINE- placeholder), the product is
-            // genuinely written on-chain. Prefer this over the separate
-            // `onChain` boolean which is only set during local approve.
-            const isOnChain = item.onChain === true || units.some(
-              u => u.txHash && !u.txHash.startsWith('OFFLINE-') && u.txHash.length > 10
-            );
+            // Derive on-chain status from actual current blockchain state
+            // verified via the chainApi, not just stale txHash strings.
+            const isOnChain = !!onChainStatuses[item.id];
 
             return (
               <Card style={styles.card} variant="elevated">

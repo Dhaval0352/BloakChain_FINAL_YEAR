@@ -5,7 +5,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { CheckCircle, XCircle, AlertTriangle, ShieldCheck } from 'lucide-react-native';
-import { ScanResult } from '../../store/appStore';
+import { ScanResult, useAppStore } from '../../store/appStore';
 
 type Props = NativeStackScreenProps<any, 'ScanResult'>;
 
@@ -13,24 +13,35 @@ export const ScanResultScreen: React.FC<Props> = ({ route, navigation }) => {
   const { colors } = useTheme();
   // Assume generic navigation passing params
   const { result } = route.params as { result: ScanResult };
+  const { user } = useAppStore();
 
   const isAuthentic = result.status === 'AUTHENTIC';
 
+  const formatUnixDate = (ts: string | undefined) => {
+    if (!ts) return '';
+    const num = Number(ts);
+    if (isNaN(num) || num === 0) return ts; // Return as-is if not a valid unix timestamp
+    const date = new Date(num * 1000);
+    return date.toLocaleDateString('en-GB'); // DD/MM/YYYY
+  };
+
   return (
     <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.scroll}>
-      <Card style={[styles.resultCard, { backgroundColor: isAuthentic ? colors.success : colors.error }]}>
+      <Card style={[styles.resultCard, { backgroundColor: isAuthentic ? colors.success : (result.networkError ? colors.warning : colors.error) }]}>
         {isAuthentic ? (
           <CheckCircle size={64} color="#000" />
+        ) : result.networkError ? (
+          <AlertTriangle size={64} color="#000" />
         ) : (
           <XCircle size={64} color="#000" />
         )}
         <Text style={styles.resultTitle}>
-          {isAuthentic ? 'Authentic Product' : 'Fake / Unregistered'}
+          {isAuthentic ? 'Authentic Product' : (result.networkError ? 'Network Error' : 'Fake / Unregistered')}
         </Text>
         <Text style={styles.resultSub}>
           {isAuthentic 
             ? 'This product is verified on the blockchain.' 
-            : 'Warning: This product could not be verified.'}
+            : (result.networkError ? 'Could not reach the server to verify this product. Please check your connection.' : 'Warning: This product could not be verified.')}
         </Text>
       </Card>
 
@@ -50,8 +61,8 @@ export const ScanResultScreen: React.FC<Props> = ({ route, navigation }) => {
           <>
             <DetailRow label="Batch Number" value={result.batchNumber || ''} colors={colors} />
             <DetailRow label="Manufacturer" value={result.manufacturerName || ''} colors={colors} />
-            <DetailRow label="Mfg Date" value={result.mfgDate || ''} colors={colors} />
-            <DetailRow label="Exp Date" value={result.expDate || ''} colors={colors} />
+            <DetailRow label="Mfg Date" value={formatUnixDate(result.mfgDate)} colors={colors} />
+            <DetailRow label="Exp Date" value={formatUnixDate(result.expDate)} colors={colors} />
           </>
         )}
       </Card>

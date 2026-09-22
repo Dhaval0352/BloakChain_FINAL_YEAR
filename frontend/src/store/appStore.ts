@@ -1,7 +1,12 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { recordScanOnChain } from '../services/chainApi';
+import { recordScanOnChain, verifyProductOnChain } from '../services/chainApi';
+import {
+  approveManufacturer as approveManufacturerApi,
+  fetchPendingManufacturers as fetchPendingManufacturersApi,
+  fetchMe,
+} from '../services/authApi';
 import {
   submitProduct,
   fetchPendingProducts as fetchPendingProductsApi,
@@ -37,6 +42,7 @@ export interface ScanResult {
   scanCount: number;
   suspicious?: boolean;
   suspicionMessage?: string | null;
+  networkError?: boolean;
 }
 
 export interface ProductItem {
@@ -51,6 +57,7 @@ export interface ProductRegistration {
   productName: string;
   category: string;
   batchNumber: string;
+  manufacturerName?: string;
   mfgDate: string;
   expDate: string;
   mrp?: string;
@@ -88,7 +95,7 @@ interface AppState {
   pendingProducts: ProductRegistration[];
   registeredProducts: ProductRegistration[];
 
-  approveManufacturer: (id: string) => void;
+  approveManufacturer: (id: string) => Promise<void>;
   rejectManufacturer: (id: string) => void;
   approveProduct: (id: string) => Promise<void>;
   rejectProduct: (id: string, rejectionReason?: string) => Promise<void>;
@@ -99,6 +106,12 @@ interface AppState {
   fetchPendingProducts: () => Promise<void>;
   fetchApprovedProducts: () => Promise<void>;
   fetchMyProducts: (manufacturerId: string) => Promise<void>;
+
+  // Syncs pending manufacturers from backend.
+  fetchPendingManufacturers: () => Promise<void>;
+  // Refreshes the current user from backend (GET /me) — used to pick up
+  // approval-status changes made on another device.
+  refreshUser: () => Promise<void>;
 }
 
 
@@ -172,10 +185,28 @@ export const useAppStore = create<AppState>()(
       pendingProducts: [],
       registeredProducts: [],
 
-      approveManufacturer: (id) => set((state) => ({
-        pendingManufacturers: state.pendingManufacturers.filter(m => m.id !== id),
-        // In a real app, update the user db.
-      })),
+      approveManufacturer: async (id) => {
+        const result = await approveManufacturerApi(id);
+
+        if (!result.ok || !result.user) {
+          throw new Error(
+            result.error || 'Failed to approve manufacturer'
+          );
+        }
+
+        set((state) => ({
+          pendingManufacturers: state.pendingManufacturers.filter(
+            m => m.id !== id
+          ),
+          user:
+            state.user?.id === id
+              ? {
+                  ...state.user,
+                  isApproved: true,
+                }
+              : state.user,
+        }));
+      },
       rejectManufacturer: (id) => set((state) => ({
         pendingManufacturers: state.pendingManufacturers.filter(m => m.id !== id),
       })),
@@ -246,15 +277,77 @@ export const useAppStore = create<AppState>()(
 
       fetchApprovedProducts: async () => {
         const result = await fetchApprovedProductsApi();
-        if (result.ok && result.products) {
-          set({ registeredProducts: result.products });
+        if (!result.ok || !result.products) {
+          // Backend unreachable — keep whatever is already in state rather
+          // than wiping the screen. (Same behaviour as fetchPendingProducts.)
+          return;
         }
+
+        // Filter out stale products that belong to a previous Ganache
+        // deployment.  We verify the first item of each product against the
+        // current blockchain:
+        //
+        //   ok === true  && exists === true   → genuinely on-chain → KEEP
+        //   ok === true  && exists === false  → confirmed NOT on chain → DROP
+        //   ok === false                      → network/chain error → KEEP
+        //                                       (safe default: never delete
+        //                                        due to a temporary outage)
+        const liveProducts = await Promise.all(
+          result.products.map(async (p) => {
+            // Pick the first item's ID for the spot-check.  Fall back to the
+            // product's own id for older records that have no items[].
+            const itemId =
+              p.items && p.items.length > 0 ? p.items[0].itemId : p.id;
+
+            const chainResult = await verifyProductOnChain(itemId);
+
+            // Only drop the product when blockchain explicitly says it
+            // doesn't exist — a successful response with exists===false.
+            const isConfirmedMissing =
+              chainResult.ok === true && chainResult.exists === false;
+
+            return isConfirmedMissing ? null : p;
+          })
+        );
+
+        // Strip the nulls (stale products) before storing.
+        const validProducts = liveProducts.filter(
+          (p): p is NonNullable<typeof p> => p !== null
+        );
+
+        set({ registeredProducts: validProducts });
       },
 
       fetchMyProducts: async (manufacturerId) => {
         const result = await fetchMyProductsApi(manufacturerId);
         if (result.ok && result.products) {
           set({ myProducts: result.products });
+        }
+      },
+
+      fetchPendingManufacturers: async () => {
+        const result = await fetchPendingManufacturersApi();
+        if (result.ok && result.users) {
+          set({ pendingManufacturers: result.users as any });
+        }
+      },
+
+      refreshUser: async () => {
+        const token = get().token;
+        if (!token) return;
+        const result = await fetchMe(token);
+        if (result.ok && result.user) {
+          set({
+            user: {
+              id: result.user.id,
+              name: result.user.name,
+              email: result.user.email,
+              mobile: result.user.mobile || '',
+              role: result.user.role,
+              companyName: result.user.companyName,
+              isApproved: result.user.isApproved,
+            },
+          });
         }
       },
     }),

@@ -7,6 +7,7 @@ import { LoginScreen } from '../screens/auth/LoginScreen';
 import { UserNavigator } from './UserNavigator';
 import { ManufacturerNavigator } from './ManufacturerNavigator';
 import { AdminNavigator } from './AdminNavigator';
+import { PendingApprovalScreen } from '../screens/manufacturer/PendingApprovalScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -23,8 +24,11 @@ export const AppNavigator = () => {
             {user.role === 'USER' && (
               <Stack.Screen name="UserApp" component={UserNavigator} />
             )}
-            {user.role === 'MANUFACTURER' && (
+            {user.role === 'MANUFACTURER' && user.isApproved === true && (
               <Stack.Screen name="ManufacturerApp" component={ManufacturerNavigator} />
+            )}
+            {user.role === 'MANUFACTURER' && user.isApproved !== true && (
+              <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
             )}
             {user.role === 'ADMIN' && (
               <Stack.Screen name="AdminApp" component={AdminNavigator} />

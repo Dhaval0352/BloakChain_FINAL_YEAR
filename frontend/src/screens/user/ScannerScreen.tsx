@@ -3,7 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useAppStore, ScanResult } from '../../store/appStore';
-import { verifyProductOnChain, recordScanOnChain } from '../../services/chainApi';
+import { verifyProductOnChain, recordScanOnChain, recordAuthentication } from '../../services/chainApi';
 import { checkSuspiciousActivity } from '../../utils/suspiciousActivity';
 import { useTheme } from '../../theme/ThemeContext';
 import { Button } from '../../components/Button';
@@ -71,7 +71,8 @@ export const ScannerScreen: React.FC<Props> = ({ navigation }) => {
     const chainRecord = await verifyProductOnChain(parsed.id);
     const usedChain = chainRecord.ok;
 
-    let isAuthentic: boolean;
+    let isAuthentic: boolean = false;
+    let networkError = false;
     let productName: string | undefined;
     let batchNumber: string | undefined;
     let mfgDate: string | undefined;
@@ -86,15 +87,20 @@ export const ScannerScreen: React.FC<Props> = ({ navigation }) => {
       expDate = chainRecord.expDate;
       manufacturerName = chainRecord.manufacturerName;
     } else {
-      const matchedProduct = registeredProducts.find(
-        (p) => p.id === parsed!.id && p.txId === parsed!.txId
+      const matchedProduct = registeredProducts.find((p) =>
+        p.items && p.items.some(item => item.itemId === parsed!.id && item.txHash === parsed!.txId)
       );
-      isAuthentic = !!matchedProduct;
-      productName = matchedProduct?.productName;
-      batchNumber = matchedProduct?.batchNumber;
-      mfgDate = matchedProduct?.mfgDate;
-      expDate = matchedProduct?.expDate;
-      manufacturerName = matchedProduct?.manufacturerId;
+      if (matchedProduct) {
+        isAuthentic = true;
+        productName = matchedProduct.productName;
+        batchNumber = matchedProduct.batchNumber;
+        mfgDate = matchedProduct.mfgDate;
+        expDate = matchedProduct.expDate;
+        manufacturerName = matchedProduct.manufacturerName || matchedProduct.manufacturerId;
+      } else {
+        isAuthentic = false;
+        networkError = true;
+      }
     }
 
     let scanCount = 0;
@@ -111,11 +117,14 @@ export const ScannerScreen: React.FC<Props> = ({ navigation }) => {
     // otherwise the current scan would always match against itself.
     let suspicious = false;
     let suspicionMessage: string | null = null;
+    let suspicionReasons: string[] = [];
     if (isAuthentic) {
       const suspicionCheck = checkSuspiciousActivity(parsed.id, scanCount, scanHistory);
       suspicious = suspicionCheck.suspicious;
       suspicionMessage = suspicionCheck.message;
+      suspicionReasons = suspicionCheck.reasons;
     }
+    // Default result
     const result: ScanResult = {
       id: Math.random().toString(),
       productId: parsed.id,
@@ -130,13 +139,26 @@ export const ScannerScreen: React.FC<Props> = ({ navigation }) => {
       scanCount,
       suspicious,
       suspicionMessage,
+      networkError,
     };
+
+    if (isAuthentic) {
+      // Await backend recording to get the true cross-device recent scan count
+      const authRes = await recordAuthentication(result);
+      
+      if (authRes.ok && authRes.recentScanCount) {
+         if (authRes.recentScanCount >= 4) {
+            result.suspicious = true;
+            result.suspicionMessage = "CRITICAL WARNING: This QR code has been scanned 4 or more times recently across multiple devices. This strongly indicates a counterfeit or copied QR code.";
+         } else if (authRes.recentScanCount >= 2) {
+            result.suspicious = true;
+            result.suspicionMessage = "This QR was scanned again within 2 minutes. If you didn't scan it twice yourself, this could indicate a duplicated QR code.";
+         }
+      }
+    }
 
     addScanResult(result);
     // Navigate to ScanResult screen (which will be part of a stack in the dashboard tab)
-    // Wait, BottomTabs don't pass params properly without a stack. We'll use navigation.navigate giving it to the global stack or nest a stack.
-    // For simplicity, we can pass it via navigation directly if we use NativeStack.
-    // We'll set up User Navigator as a tab navigator, but Dashboard tab needs to be a Stack.
     navigation.navigate('ScanResult', { result });
   };
 

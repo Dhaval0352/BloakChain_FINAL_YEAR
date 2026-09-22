@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import { useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../../store/appStore';
+import { getAuthenticationStats } from '../../services/chainApi';
 import { useTheme } from '../../theme/ThemeContext';
 import { Header } from '../../components/Header';
 import { Card } from '../../components/Card';
@@ -11,12 +13,32 @@ import { Users, Package, ShieldCheck, Activity } from 'lucide-react-native';
 type Props = BottomTabScreenProps<any, 'Dashboard'>;
 
 export const AdminDashboard: React.FC<Props> = ({ navigation }) => {
-  const { user, pendingManufacturers, pendingProducts, registeredProducts, scanCounts, logout } = useAppStore();
+  const { user, pendingManufacturers, pendingProducts, registeredProducts, logout, fetchPendingManufacturers, fetchPendingProducts } = useAppStore();
   const { colors } = useTheme();
 
-  // Real count from actual scans recorded this session, not a placeholder
-  // number — so there's nothing here that can't be explained if asked.
-  const totalScans = Object.values(scanCounts).reduce((sum, n) => sum + n, 0);
+  const [authCount, setAuthCount] = useState<number | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchPendingManufacturers();
+      fetchPendingProducts();
+
+      let isActive = true;
+      setAuthLoading(true);
+      getAuthenticationStats().then(res => {
+        if (isActive) {
+          if (res.ok && res.totalAuthentications !== undefined) {
+            setAuthCount(res.totalAuthentications);
+          } else {
+            setAuthCount(null);
+          }
+          setAuthLoading(false);
+        }
+      });
+      return () => { isActive = false; };
+    }, [])
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -82,9 +104,15 @@ export const AdminDashboard: React.FC<Props> = ({ navigation }) => {
             </View>
             <View style={styles.listText}>
               <Text style={[styles.listTitle, { color: colors.text }]}>Total Authentications</Text>
-              <Text style={[styles.listSub, { color: colors.textSecondary }]}>
-                {totalScans} successful check{totalScans === 1 ? '' : 's'} this session
-              </Text>
+              {authLoading ? (
+                <Text style={[styles.listSub, { color: colors.textSecondary }]}>Loading...</Text>
+              ) : authCount === null ? (
+                <Text style={[styles.listSub, { color: colors.textSecondary }]}>Unable to load</Text>
+              ) : (
+                <Text style={[styles.listSub, { color: colors.textSecondary }]}>
+                  {authCount} successful authentication{authCount === 1 ? '' : 's'}
+                </Text>
+              )}
             </View>
           </View>
         </Card>

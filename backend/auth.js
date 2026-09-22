@@ -95,6 +95,40 @@ router.post('/login', async (req, res) => {
   }
 });
 
+// Returns all manufacturers that are still waiting for admin approval.
+router.get('/manufacturers/pending', (_req, res) => {
+  try {
+    const users = loadUsers();
+    const pending = users
+      .filter((u) => u.role === 'MANUFACTURER' && u.isApproved !== true)
+      .map(toPublicUser);
+    res.json({ ok: true, users: pending });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err) });
+  }
+});
+
+// Admin approves a manufacturer — persists to users.json so every device
+// sees the updated approval state via /login or /me.
+router.post('/manufacturers/:id/approve', (req, res) => {
+  try {
+    const users = loadUsers();
+    const user = users.find(
+      (u) => u.id === req.params.id && u.role === 'MANUFACTURER'
+    );
+    if (!user) {
+      return res
+        .status(404)
+        .json({ ok: false, error: 'Manufacturer not found' });
+    }
+    user.isApproved = true;
+    saveUsers(users);
+    res.json({ ok: true, user: toPublicUser(user) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err) });
+  }
+});
+
 // Lets the app verify a saved token is still valid (e.g. after restarting).
 router.get('/me', (req, res) => {
   try {

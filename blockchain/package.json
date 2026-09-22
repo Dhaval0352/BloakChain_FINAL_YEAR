@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "ChainShield smart contract — Hardhat + Ganache",
   "scripts": {
-    "chain": "ganache --deterministic --chain.chainId 1337 --port 8545",
+    "chain": "ganache --deterministic --chain.chainId 1337 --port 8545 --database.dbPath ./ganache_db",
     "deploy": "hardhat run scripts/deploy.js --network ganache"
   },
   "devDependencies": {
